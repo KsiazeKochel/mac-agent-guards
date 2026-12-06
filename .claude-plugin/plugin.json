@@ -1,0 +1,20 @@
+{
+  "name": "mac-agent-guards",
+  "version": "0.1.0",
+  "description": "Guards for running many Claude Code sessions and agents on one Mac: a disk-space allowlist, a pkill/killall pattern guard, an API key billing warning and an orphan-process report.",
+  "author": {
+    "name": "KsiazeKochel"
+  },
+  "homepage": "https://github.com/KsiazeKochel/mac-agent-guards",
+  "repository": "https://github.com/KsiazeKochel/mac-agent-guards",
+  "license": "MIT",
+  "keywords": [
+    "macos",
+    "hooks",
+    "safety",
+    "multi-agent",
+    "disk-space",
+    "pkill",
+    "orphan-processes"
+  ]
+}

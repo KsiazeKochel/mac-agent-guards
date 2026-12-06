@@ -1,0 +1,34 @@
+{
+  "description": "mac-agent-guards: disk-space allowlist and pattern-kill guard for shell commands (Bash and Monitor tools); API key billing warning at session start.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/disk-guard-hook.sh\"",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/pkill-guard-hook.sh\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 -I \"${CLAUDE_PLUGIN_ROOT}/scripts/api_key_guard.py\" --hook",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

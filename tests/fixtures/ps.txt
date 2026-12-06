@@ -1,0 +1,25 @@
+  101     1   501    05:12:33  812345 java -Dgoogle.cloud_firestore.debug_log_level=FINE -jar @HOME@/.cache/firebase/emulators/cloud-firestore-emulator-v1.19.7.jar --host 127.0.0.1 --port 8085
+  102     1   501    05:12:30  204800 java -jar @HOME@/.cache/firebase/emulators/cloud-storage-rules-runtime-v1.1.3.jar serve
+  103  2000   501       10:00  700000 java -jar @HOME@/.cache/firebase/emulators/cloud-firestore-emulator-v1.19.7.jar --port 8086
+  104     1   502    01:00:00  600000 java -jar /var/other-user/.cache/firebase/emulators/cloud-firestore-emulator-v1.19.7.jar
+ 2000  1999   501       10:05  150000 node /opt/homebrew/bin/firebase emulators:start --only firestore
+ 2100     1   501  1-02:00:00   90000 node /opt/homebrew/bin/firebase emulators:exec --only auth ./run-tests.sh
+ 3000     1   501    03:00:00   40000 /Library/Developer/CoreSimulator/Volumes/iOS_23A343/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.0.simruntime/Contents/Resources/RuntimeRoot/sbin/launchd_sim @HOME@/Library/Developer/CoreSimulator/Devices/11111111-2222-3333-4444-555555555555/data/var/run/launchd_bootstrap.plist
+ 3001  3000   501    02:59:00   30000 @HOME@/Library/Developer/CoreSimulator/Devices/11111111-2222-3333-4444-555555555555/data/Containers/Bundle/Application/ABC/Demo.app/Demo
+ 3002  3000   501    02:59:00   20000 /Library/Developer/CoreSimulator/Volumes/iOS_23A343/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.0.simruntime/Contents/Resources/RuntimeRoot/usr/libexec/SimMetalHost 11111111-2222-3333-4444-555555555555
+ 3100     1   501       20:00   40000 /Library/Developer/CoreSimulator/Volumes/iOS_23A343/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.0.simruntime/Contents/Resources/RuntimeRoot/sbin/launchd_sim @HOME@/Library/Developer/XCTestDevices/AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE/data/var/run/launchd_bootstrap.plist
+ 3101  4000   501       19:00   50000 /Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild test -scheme Demo -destination id=AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE
+ 4000  3999   501       19:30   10000 /bin/zsh -c ./scripts/ui-tests.sh
+ 5000     1   501    02:00:00 2500000 @HOME@/Library/Android/sdk/emulator/qemu/darwin-aarch64/qemu-system-aarch64 -avd Pixel_8_API_35 -no-window -no-audio
+ 6000     1   501    04:00:00  120000 node @HOME@/projects/web/node_modules/.bin/vite --port 5173
+ 6001   555   501       30:00  100000 /usr/bin/python3 -m http.server 8000
+ 6002     1   501    04:00:00  300000 /usr/sbin/someservice --listen
+ 7000     1   501    07:00:00     800 sleep 120
+ 7001     1   501       05:00     800 sleep 300
+ 7002     1   501    09:00:00    1200 tail -F /private/tmp/agent-session/watch.log
+ 7003     1   501    08:00:00    3000 /bin/bash -c while true; do date >> /tmp/heartbeat; sleep 60; done
+ 7004     1   501    08:00:00    3000 /bin/bash /private/tmp/agent-session/poll.sh
+ 7005   800   501    08:00:00     800 sleep 3600
+ 7006     1     0    08:00:00     800 sleep 100
+ 8000   700   501    02:00:00  900000 /usr/bin/java -Xmx2g -cp gradle-daemon-main.jar org.gradle.launcher.daemon.bootstrap.GradleDaemon 8.10
+ 8001   700   501    02:00:00  600000 /usr/bin/java -cp kotlin-daemon.jar org.jetbrains.kotlin.daemon.KotlinCompileDaemon --daemon-runFilesPath x

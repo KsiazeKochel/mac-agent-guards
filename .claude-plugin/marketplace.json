@@ -1,0 +1,16 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "mac-agent-guards",
+  "description": "Guards for running many Claude Code sessions and agents on one Mac.",
+  "owner": {
+    "name": "KsiazeKochel"
+  },
+  "plugins": [
+    {
+      "name": "mac-agent-guards",
+      "description": "Disk-space allowlist, pkill/killall pattern guard, API key billing warning and an orphan-process report for Macs shared by many Claude Code sessions.",
+      "source": "./",
+      "category": "security"
+    }
+  ]
+}
