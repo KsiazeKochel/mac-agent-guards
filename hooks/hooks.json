@@ -1,5 +1,5 @@
 {
-  "description": "mac-agent-guards: disk-space allowlist and pattern-kill guard for shell commands (Bash and Monitor tools); API key billing warning at session start.",
+  "description": "mac-agent-guards: disk-space allowlist and pattern-kill guard for shell commands (Bash and Monitor tools), optional resource gate for heavy commands (off unless MAG_GATE_HOOK=on); API key billing warning at session start.",
   "hooks": {
     "PreToolUse": [
       {
@@ -13,6 +13,11 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/pkill-guard-hook.sh\"",
+            "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/resource-gate-hook.sh\"",
             "timeout": 15
           }
         ]

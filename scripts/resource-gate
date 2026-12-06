@@ -1,0 +1,18 @@
+#!/bin/bash
+# resource-gate: start heavy work only when this Mac has room for it, one heavy job at a time.
+#   resource-gate check light|heavy [NAME]   0 = OK, 1 = WAIT (reason on stdout), 2 = usage error
+#   resource-gate reserve NAME PID           0 = reserved, 1 = someone else holds it, 2 = PID not running
+#   resource-gate release NAME               0 = released or nothing reserved, 1 = held by another name
+#   resource-gate status                     measurements, thresholds, reservation, heavy processes
+# In a launcher:
+#   until msg=$(resource-gate check heavy nightly) && resource-gate reserve nightly $$ >/dev/null; do
+#     echo "$msg"; sleep 120
+#   done
+#   trap 'resource-gate release nightly >/dev/null' EXIT
+# The logic is in resource_gate.py next to this file (symbolic links to this script are followed).
+src=$0
+while [ -L "$src" ]; do
+  link=$(readlink "$src")
+  case "$link" in /*) src=$link ;; *) src=$(dirname "$src")/$link ;; esac
+done
+exec "${MAG_PYTHON:-/usr/bin/python3}" -I "$(dirname "$src")/resource_gate.py" "$@"

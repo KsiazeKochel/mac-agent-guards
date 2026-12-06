@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "mac-agent-guards",
-      "description": "Disk-space allowlist, pkill/killall pattern guard, API key billing warning and an orphan-process report for Macs shared by many Claude Code sessions.",
+      "description": "Disk-space allowlist, pkill/killall pattern guard, API key billing warning and an orphan-process report for Macs shared by many Claude Code sessions, plus an opt-in resource gate, delayed session starter and usage-limit forecast.",
       "source": "./",
       "category": "security"
     }

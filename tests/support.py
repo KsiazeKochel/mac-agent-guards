@@ -35,3 +35,24 @@ def df_output(free_gb):
     avail_kb = int(free_gb * 1e9 / 1024)
     return ("Filesystem 1024-blocks Used Available Capacity Mounted on\n"
             f"/dev/disk3s5 488245288 300000000 {avail_kb} 70% /System/Volumes/Data\n")
+
+
+def sysctl_text(load1=2.0, load5=2.0, free=60, swap_mb=1000.0, ncpu=10, memsize_gb=32, skip=()):
+    """Text shaped like `sysctl vm.loadavg vm.swapusage hw.ncpu hw.memsize kern.memorystatus_level`."""
+    lines = {
+        "vm.loadavg": f"vm.loadavg: {{ {load1:.2f} {load5:.2f} {load5:.2f} }}",
+        "vm.swapusage": f"vm.swapusage: total = 20480.00M  used = {swap_mb:.2f}M  free = 1.00M  (encrypted)",
+        "hw.ncpu": f"hw.ncpu: {ncpu}",
+        "hw.memsize": f"hw.memsize: {memsize_gb * 1073741824}",
+        "kern.memorystatus_level": f"kern.memorystatus_level: {free}",
+    }
+    return "".join(line + "\n" for name, line in lines.items() if name not in skip)
+
+
+def ps_line(pid, ppid, age_s, command, uid=501, rss=10000):
+    """One line shaped like `ps -axww -o pid=,ppid=,uid=,etime=,rss=,command=`."""
+    d, rest = divmod(int(age_s), 86400)
+    h, rest = divmod(rest, 3600)
+    m, s = divmod(rest, 60)
+    etime = (f"{d}-" if d else "") + f"{h:02d}:{m:02d}:{s:02d}"
+    return f"{pid:5d} {ppid:5d} {uid:5d} {etime:>11} {rss:7d} {command}\n"

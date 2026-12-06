@@ -10,12 +10,18 @@ subscription, and emulators, simulators and polling loops outlive the agents tha
 This plugin bundles small guards for exactly those cases. Every guard here exists because the accident behind it
 actually happened on a shared Mac.
 
+Version 0.2 adds three tools for sharing the machine's capacity and the subscription's limits. All three are off
+by default: installing or updating the plugin changes nothing until you turn one on.
+
 | Component | Kind | What it does by default |
 |-----------|------|-------------------------|
 | **disk-guard** | `PreToolUse` hook (Bash, Monitor) | Below 30 GB free, only an allowlist of read-only checks and cleanup commands may run. Clears at 35 GB. |
 | **pkill-guard** | `PreToolUse` hook (Bash, Monitor) | Blocks `pkill`/`pgrep` with an option after the pattern, and pattern kills too generic for a shared machine. |
 | **api-key-guard** | `SessionStart` hook + launcher script | Warns when `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `apiKeyHelper` could bill an API key. |
 | **orphans** | `/mac-agent-guards:orphans` command + script | Reports leftover emulators, simulators, dev servers and loops. `--clean` stops only certain orphans, by PID. |
+| **resource-gate** | script + optional `PreToolUse` hook (Bash, Monitor) | Off. `scripts/resource-gate` tells launchers whether there is room for light or heavy work and reserves "one heavy job at a time". With `MAG_GATE_HOOK=on`, builds and test runs typed by agents are blocked while the Mac is busy. |
+| **start-later** | script | Off until you run it. Runs one command at a given time and/or once the resource gate lets it through, with a deadline, a log and a PID file. |
+| **usage forecast** | status line script + report script | Off until you make it your status line. Forecasts whether the 5-hour and weekly limits last until their reset, and flags an idle account. |
 
 No dependencies beyond what macOS ships: the hooks run on the system `bash` 3.2 and `/usr/bin/python3` (provided
 by the Xcode Command Line Tools, which `git` needs anyway). No Homebrew, no `jq`.
@@ -38,7 +44,7 @@ block of your Claude Code `settings.json`.
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `MAG_STATE_DIR` | `$XDG_STATE_HOME/mac-agent-guards`, else `~/.local/state/mac-agent-guards` | Machine-wide state: the LOW flag and the `ALLOW` file. |
+| `MAG_STATE_DIR` | `$XDG_STATE_HOME/mac-agent-guards`, else `~/.local/state/mac-agent-guards` | Machine-wide state: the LOW flag, the `ALLOW` file, the resource gate's reservation, start-later's logs and PID files, the usage samples. |
 | `MAG_DISK_VOLUME` | `/System/Volumes/Data` (or `/` if missing) | Volume whose free space is watched. |
 | `MAG_DISK_LOW_GB` | `30` | Enter LOW below this many GB free (decimal GB). |
 | `MAG_DISK_CLEAR_GB` | `35` | Leave LOW at this many GB free or more. |
@@ -47,11 +53,27 @@ block of your Claude Code `settings.json`.
 | `MAG_PKILL_GENERIC` | `block` | `allow` turns off the "too generic pattern" rule (the macOS option-order rule stays). |
 | `MAG_API_KEY_GUARD` | `on` | `off` silences the session-start warning. |
 | `MAG_ORPHAN_MIN_AGE_MIN` | `60` | Minimum age of reported orphaned `sleep` / `tail -f` / shell loops. |
-| `MAG_PYTHON` | `/usr/bin/python3` | Interpreter used by the Bash-side hook scripts and `api-key-guard.sh` (the `SessionStart` hook always calls `/usr/bin/python3`). |
+| `MAG_PYTHON` | `/usr/bin/python3` | Interpreter used by the Bash-side hook scripts and the launcher scripts (`api-key-guard.sh`, `resource-gate`, `start-later`, `usage-statusline`, `usage-forecast`); the `SessionStart` hook always calls `/usr/bin/python3`. |
+| `MAG_GATE_HOOK` | `off` | `on` turns on the resource gate's `PreToolUse` hook. |
+| `MAG_GATE_LOAD1_MAX` | 3 x number of CPUs | All work waits while the 1-minute load average is above this. |
+| `MAG_GATE_LOAD5_MAX` | 2 x number of CPUs | Heavy work waits while the 5-minute load average is at or above this. |
+| `MAG_GATE_MEM_FREE_MIN` | `20` | All work waits while free memory is below this many percent. |
+| `MAG_GATE_SWAP_MAX_MB` | half of the RAM | Swap use above this blocks, but only together with free memory below `MAG_GATE_MEM_FREE_WITH_SWAP`. |
+| `MAG_GATE_MEM_FREE_WITH_SWAP` | `30` | See the line above. |
+| `MAG_GATE_TTL_MIN` | `20` | A reservation is valid this long even if its process is gone. |
+| `MAG_GATE_MAX_HOLD_H` | `12` | A reservation whose process still runs is held at most this long. |
+| `MAG_GATE_HOOK_GRACE_S` | `120` | Length of the hook's start grant (see resource-gate). |
+| `MAG_GATE_HEAVY_EXTRA` | empty | Extra program names that count as heavy work, separated by spaces (for example `make`). |
+| `MAG_GATE_MEM_TIMEOUT_S` | `10` | Hard time limit for `memory_pressure`, used only when `sysctl` does not report free memory. |
+| `MAG_USAGE_FILE` | `$MAG_STATE_DIR/usage-samples.jsonl` | Where the status line records usage samples. |
+| `MAG_USAGE_TARGET_PCT` | `80` | A window forecast to end below this is "capacity going unused". |
+| `MAG_USAGE_IDLE_MIN` | `30` | No new usage for this many minutes is "idle". |
+| `MAG_USAGE_LATE_H` | `2.5` | The 5-hour window is reported LOW only with less than this many hours left. |
+| `MAG_USAGE_WEEK_LATE_H` | `24` | The weekly window is reported LOW only with less than this many hours left. |
 
 The state directory is per machine on purpose (not Claude Code's per-config-directory plugin data directory):
-free disk space belongs to the machine, and people who run several Claude Code configuration directories side by
-side still want one LOW state and one place for the `ALLOW` file.
+free disk space, CPU and memory belong to the machine, and people who run several Claude Code configuration
+directories side by side still want one LOW state, one place for the `ALLOW` file and one heavy-job reservation.
 
 ## disk-guard
 
@@ -226,6 +248,210 @@ show up in any process arguments), a detached emulator CLI or dev server may be 
 long-running loop with parent PID 1 may be a deliberate background job. Gradle daemons stop by themselves after
 being idle; note that `gradle --stop` stops every daemon of that Gradle version, including other sessions' builds.
 
+## resource-gate
+
+**Why.** Two or three builds or test suites at once push a Mac with limited RAM into swap, and then every one of
+them, and every interactive session, crawls; under memory pressure macOS also starts killing simulators and
+build daemons mid-run. Looking at the load before starting is not enough on its own: two jobs launched within
+two minutes of each other both saw a quiet machine, because neither build had started yet. So the gate has, in
+addition to thresholds, a reservation: one heavy job at a time.
+
+**Classes of work.**
+
+| Class | Meant for | Passes when |
+|-------|-----------|-------------|
+| `light` | a session, a review, anything without a build | load1 <= `MAG_GATE_LOAD1_MAX`, free memory >= `MAG_GATE_MEM_FREE_MIN` %, and not (swap > `MAG_GATE_SWAP_MAX_MB` while free memory < `MAG_GATE_MEM_FREE_WITH_SWAP` %) |
+| `heavy` | builds, test suites, simulators | `light`, plus load5 < `MAG_GATE_LOAD5_MAX`, no valid reservation held by someone else, and no other heavy process running |
+
+Swap alone never blocks: macOS keeps swap long after the pressure that caused it is gone. Free memory is the same
+"free percentage" that `memory_pressure` prints; the gate reads it with one `sysctl` call
+(`kern.memorystatus_level`, together with `vm.loadavg`, `vm.swapusage`, `hw.ncpu`, `hw.memsize`). Only if that value
+is missing does it run `memory_pressure`, under a hard time limit (`perl -e 'alarm N; exec @ARGV'`), because
+`memory_pressure` can hang. If a value cannot be read, `check` says WAIT: it cannot tell that there is room.
+
+**Commands.**
+
+```bash
+scripts/resource-gate check light|heavy [NAME]   # 0 = "OK ...", 1 = "WAIT: <reason>", 2 = usage error
+scripts/resource-gate reserve NAME PID           # 0 = reserved, 1 = someone else holds it, 2 = PID not running
+scripts/resource-gate release NAME               # 0 = released or nothing reserved, 1 = held by another name
+scripts/resource-gate status                     # measurements, thresholds, reservation, heavy processes
+```
+
+In a launcher script (or use start-later, which does exactly this), with `scripts/` on your `PATH` or a symbolic
+link to `resource-gate` in a directory that is:
+
+```bash
+until msg=$(resource-gate check heavy nightly) && resource-gate reserve nightly $$ >/dev/null; do
+  echo "$msg"; sleep 120
+done
+trap 'resource-gate release nightly >/dev/null' EXIT
+# ... the heavy work ...
+```
+
+`check` and `reserve` are separate steps with a window of seconds between them, but `reserve` is atomic: of two
+launchers only one gets the reservation, and the other one goes round its loop again.
+
+**The reservation.** It is a directory created with `mkdir` (atomic) under `$MAG_STATE_DIR/gate/`, with an
+`owner` file: name, PID, the start time of that PID, when it was reserved and its TTL. It is valid while it is
+younger than `MAG_GATE_TTL_MIN` minutes (20), even if its process is already gone: that covers a launcher that
+hands the work to a detached session and exits. After that it stays valid only while its PID is still the same
+process (the start time must match, so a PID reused after a reboot does not count), and at most
+`MAG_GATE_MAX_HOLD_H` hours. Only a reservation whose owner is dead and whose TTL has passed is taken over, under
+a second `mkdir` lock with a re-read, so two processes cannot both take over the same stale reservation. The
+reservation of the caller's ancestor counts as the caller's own: a job started under a launcher's reservation
+passes `check heavy` and does not replace it. `release` removes only a reservation with its own name.
+
+**Hook or wrapper?** Both, because the two kinds of callers differ.
+
+- Launchers that you write, and start-later, use the commands above. They can wait, and they know when their job
+  ends, so they hold the reservation for the whole job and release it afterwards.
+- Agents do not reliably go through a wrapper; they type `xcodebuild` or `./gradlew`. For them there is an
+  opt-in `PreToolUse` hook (`MAG_GATE_HOOK=on`) on the Bash and Monitor tools. When a command starts heavy work,
+  the hook asks for `heavy` and, while the answer is WAIT, blocks the call with the reason and tells the agent to
+  do light work and try again later. It never waits itself: a waiting hook stalls the session and runs into the
+  hook timeout.
+- A hook cannot hold a reservation for the length of the command (a command run in the background has no end
+  that the hook sees). Instead, when it lets heavy work through, it takes a short start grant without a process
+  (`MAG_GATE_HOOK_GRACE_S`, 120 s). The grant closes the race between two sessions that start builds within
+  seconds of each other; after it, the running build itself shows up in `ps`. The same session is not blocked by
+  its own grant, and a session started under a launcher's reservation (`start-later --gate heavy -- claude -p
+  ...`) is not blocked by that reservation.
+- The hook fails open: unreadable measurements, a command it cannot parse or a crash of the helper let the call
+  through. An overloaded Mac is slow; a gate that blocks normal work because of its own bug gets uninstalled.
+- It is off by default because good thresholds depend on the machine and on what else runs on it. Turn it on with
+  `MAG_GATE_HOOK=on` in the `env` block of your `settings.json` and start a new session. To get a build through
+  now, run it in your own terminal (the hook only sees agents' tool calls) or turn the hook off.
+
+**What counts as heavy.** In commands: `xcodebuild` (except `-version`, `-list`, `-show...`), `gradlew` / `gradle`
+and `mvn` (except `--stop`, `--status`, `--version`, `--help`), `swift build/test/run`, `npm test` and
+`npm run` / `pnpm` / `yarn` / `bun` scripts named `build*`, `test*` or `e2e*`, `jest`, `vitest`, `mocha`, `karma`,
+`playwright test`, `next build`, `vite build`, `cargo build/test/bench/run`, `go build/test/install`,
+`bazel build/test/run`, `docker build`, `xcrun simctl boot`, `firebase emulators:exec`, also behind `npx`,
+`pnpm exec`, `xcrun`, `nohup`, `env`, `time`, `sh -c` and `eval`. In `ps`: the same programs, plus the Java
+process of the Gradle wrapper; idle Gradle daemons and the text of a `sh -c '...'` do not count.
+`MAG_GATE_HEAVY_EXTRA` adds program names (for example `make`). Not heavy: `npm ci` / `npm install` (disk-guard
+watches the disk), dev servers, linters.
+
+Test runners and scripts with `watch` in their arguments (`npm run test:watch`, `jest --watchAll`) are not heavy:
+they idle most of the time and run for hours. A runner that watches without saying so (for example `vitest`
+without `run` in a terminal) counts as heavy for as long as it runs.
+
+**Limits.** One reservation for the whole machine and no queue: whoever asks first after it is free gets it.
+Builds started from Xcode or Android Studio do not show up in the `ps` check (the thresholds still see their load).
+The hook takes its start grant before Claude Code asks for permission and in parallel with the other hooks, so a
+heavy command that is then denied or blocked by disk-guard still holds the grant for `MAG_GATE_HOOK_GRACE_S`.
+The defaults are a starting point; `resource-gate status` shows the numbers your Mac reports while it is busy.
+
+## start-later
+
+**Why.** "Run this after the current build" or "run the nightly suite at 02:00, but only when the Mac is quiet"
+is easy to say and easy to lose: a waiting job kept as a background task of an agent session dies with that
+session. Once an editor restart closed a session in the early morning, and two jobs that existed only in that
+session's plans never started. start-later is a plain process that you start detached; it waits, runs one
+command once, and exits. No daemon, no queue, no list of jobs to maintain.
+
+```bash
+# at 02:00, once the gate lets heavy work through; give up if that has not happened by 06:00
+scripts/start-later --name nightly-tests --at 02:00 --gate heavy --deadline 06:00 --detach -- npm test
+
+# a non-interactive Claude Code session once the Mac has room, within the next 3 hours
+scripts/start-later --name docs-pass --gate light --deadline +3h --detach -- claude -p "Update the changelog"
+
+scripts/start-later status
+```
+
+- `--name NAME` (required) names the log, the PID file and the gate reservation. A second job with a name that is
+  already waiting or running is refused.
+- `--at TIME`: `HH:MM` (the next time the clock shows it), `"YYYY-MM-DD HH:MM"` (local time), `+N` with `s`, `m`,
+  `h` or `d` (from now), `@EPOCH` (Unix seconds) or `now`. Without `--at` the command may start right away.
+- `--gate light|heavy`: wait until `resource-gate check` says OK, re-checking every `--poll` seconds (120). For
+  `heavy` it then reserves the gate under NAME for its own PID and releases it when the command ends, so the
+  command and everything it starts runs under that reservation.
+- `--deadline TIME`: if the command has not started by then, give up (exit 75). Default: 12 hours after `--at`.
+- `--detach`: start the waiting process in a new session, detached from the terminal and from the calling
+  agent's process group, print its PID and return. Without it, start it yourself (for example `nohup ... &`).
+- The command runs without a shell, in the current directory, with its output in the log. Use `-- bash -c '...'`
+  for pipes and redirections.
+
+Files live in `$MAG_STATE_DIR/start-later/`: `NAME.log` (start-later's own lines, then the command's output;
+`--log FILE` puts it elsewhere) and `NAME.pid` (the PID of the waiting process while it waits or runs).
+`kill <that PID>` stops it: it forwards SIGTERM to the command, releases the reservation and removes the PID
+file. `start-later status` lists the jobs with their state and the last line of their log in that directory; it
+checks the PID's command line, so a PID file left behind by a reboot shows up as stale instead of as running.
+
+Exit code: the command's own exit code once it ran (128+N if signal N ended it), 2 for a usage error or a
+duplicate name, 75 when it gave up at the deadline, 127 when the command could not be started, 143 when it was
+stopped by SIGTERM or SIGINT. A reboot ends a waiting start-later; it does not come back by itself.
+
+## Usage forecast
+
+**Why.** On a subscription, the 5-hour window and the weekly limit are the budget, and there are two ways to
+waste it: run into the limit hours before the reset, so that everything stops, or let a window reset half unused
+because no session was working. Both can be seen coming from the pace.
+
+**Data source.** Only what Claude Code documents for this: the JSON it passes on stdin to a
+[status line](https://code.claude.com/docs/en/statusline) command. For claude.ai Pro, Max and Ultra subscribers it
+contains `rate_limits.five_hour` and `rate_limits.seven_day`, each with `used_percentage` (0-100) and `resets_at`
+(Unix epoch seconds), after the first API response of the session. The scripts read nothing else: no
+credentials, no keychain, no token files, no network. `/usage` shows the same limits on screen but has no
+machine-readable output, so it is not used.
+
+**Setup.** Plugins cannot install a status line, so this is a manual step (and the reason the module is off by
+default). In `~/.claude/settings.json` (or the `settings.json` of your `CLAUDE_CONFIG_DIR`):
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "/path/to/mac-agent-guards/scripts/usage-statusline",
+    "refreshInterval": 300
+  }
+}
+```
+
+Point it to a copy that stays put, such as a clone of this repository: the plugin's install directory changes
+with every update. If you already have a status line, keep it and record from it:
+
+```bash
+input=$(cat)
+printf '%s' "$input" | /path/to/mac-agent-guards/scripts/usage-statusline --record-only
+# ... your own status line, reading "$input" ...
+```
+
+The status line then shows something like `5h 42% -> 78% @14:00 | 7d 61% -> 85% @Thu 09:00`, with `LIMIT ~13:10`,
+`LOW` or `idle 45 min` when one of the signals below applies. `scripts/usage-forecast` prints the full forecast:
+
+```text
+== usage forecast (one account; last status line sample 3 min ago)
+5-hour window: 38% used, resets 14:00 (in 1 h 55 min); pace 18.0%/h (last 1 h 00 min); forecast 72% at the reset -> LOW: about 28% of this window will go unused
+weekly window: 46% used, resets Thu 09:00 (in 2 d 22 h); pace 0.5%/h (since the window started); forecast 80% at the reset
+```
+
+Its exit code makes it usable from a script or a LaunchAgent: 0 = nothing to act on, 1 = no data yet,
+3 = capacity going unused (IDLE or LOW), 4 = at this pace a limit comes before its reset.
+
+**How it forecasts.** forecast = used % + pace x hours until the reset. The pace is measured over the last hour
+(5-hour window) or the last day (weekly window) when the samples cover at least 20 minutes or 3 hours of it;
+otherwise it is the average since the window started. Signals:
+
+- **LIMIT**: at this pace the limit is reached before the reset; the report says when.
+- **IDLE** (5-hour window): no new usage seen for `MAG_USAGE_IDLE_MIN` minutes while the window is forecast to end
+  below `MAG_USAGE_TARGET_PCT`, or the window has reset and nothing has been used since. This is the "the account
+  stands without work" signal.
+- **LOW**: the forecast at the reset is below `MAG_USAGE_TARGET_PCT` and less than `MAG_USAGE_LATE_H` hours
+  (weekly: `MAG_USAGE_WEEK_LATE_H`) are left, so part of the window will go unused.
+
+**Limits.** The numbers in a status line are as fresh as that session's last API response, and only interactive
+sessions run a status line (`claude -p` does not). Usage from `claude -p`, other machines or claude.ai therefore
+appears with the next response of an interactive session that uses this status line, and IDLE really means "no
+such session has seen new usage for a while". Several sessions report at different times; within one window the
+percentage never goes down, so the forecast uses the highest value seen and a session with older numbers cannot
+pull it back. Samples are written when a value rises or a window changes, and at most every 5 minutes otherwise;
+they are kept for 8 days. The samples file holds one account: if another configuration directory on this Mac is
+logged in to a different account, give it its own `MAG_USAGE_FILE` (in the `env` block of its `settings.json`),
+or the forecast mixes both.
+
 ## Shell pitfalls on macOS that bit agents
 
 Not enforced by the plugin, but each one cost real time on a shared Mac:
@@ -252,23 +478,17 @@ Not enforced by the plugin, but each one cost real time on a shared Mac:
 
 - Hooks always read their whole stdin, exit 0 to allow and 2 to block, and write the reason to stderr.
 - Fail open by default, fail closed only where it matters (disk-guard while LOW). A guard that breaks normal
-  work gets uninstalled.
+  work gets uninstalled. The resource gate's hook fails open; `resource-gate check` answers WAIT when it cannot
+  measure, because a launcher that waits a little longer costs nothing.
 - Fast paths: disk-guard costs one `df` per Bash call and starts Python only while LOW; pkill-guard starts Python
-  only when the command mentions `pkill`, `pgrep` or `killall`.
+  only when the command mentions `pkill`, `pgrep` or `killall`; the resource gate hook costs one shell test while
+  it is off, and when on starts Python only when its input mentions the name of a build or test tool.
+- New features are off by default. A hook that changes what agents may run, or a script that writes files on
+  every status line refresh, is something a user turns on, not something an update turns on for them.
 - Commands are split with a small shell tokenizer (`scripts/shell_words.py`) that understands quotes, comments,
   command and process substitution and here-documents, instead of regular expressions over the raw text.
 - Scripts that read `ps`, `lsof` or `df` accept fixture data through environment variables, so the tests never
   depend on, or touch, the machine they run on.
-
-## Roadmap: resource gate
-
-A check before heavy work (builds, test suites, simulators) is the next candidate: wait while the load average,
-memory pressure or swap are above a threshold, and allow **one heavy job at a time** through an atomic
-reservation (`mkdir` lock with the owner's PID and a time limit, taken over only when the owner is dead and the
-limit has passed). A private version of it works well, but it is tied to how its jobs are launched: who
-reserves, how long a detached session keeps the reservation, whether a child of the reserving process may
-proceed. A general version needs one more design decision (hook on known heavy commands vs. a wrapper command),
-so it is not part of v0.1. If you build it: `memory_pressure` can hang, so give it a hard time limit.
 
 ## Testing
 
@@ -276,10 +496,13 @@ so it is not part of v0.1. If you build it: `memory_pressure` can hang, so give 
 bash tests/run.sh
 ```
 
-The tests feed the hooks JSON and use fixtures for `ps`, `lsof` and `df` (`MAG_TEST_PS_FILE`,
-`MAG_TEST_LSOF_FILE`, `MAG_TEST_DF_OUTPUT`, `MAG_TEST_UID`). With fixtures, `orphans.py --clean` writes the
-`kill` it would have sent to `MAG_TEST_ACTIONS_FILE` instead of signalling anything. No test kills a process,
-boots a simulator or reads your real Claude Code settings.
+The tests feed the hooks JSON and use fixtures for `ps`, `lsof`, `df` and `sysctl` (`MAG_TEST_PS_FILE`,
+`MAG_TEST_LSOF_FILE`, `MAG_TEST_DF_OUTPUT`, `MAG_TEST_UID`, `MAG_TEST_SYSCTL_FILE`), and replace the caller's PID,
+the clock and `memory_pressure` (`MAG_TEST_SELF_PID`, `MAG_TEST_NOW`, `MAG_TEST_MEMORY_PRESSURE_CMD`). With
+fixtures, `orphans.py --clean` writes the `kill` it would have sent to `MAG_TEST_ACTIONS_FILE` instead of
+signalling anything. The start-later tests run real, short `/bin/sh` and `true` commands (one of them through
+`--detach`, which ends by itself within seconds) and test the cleanup after SIGTERM without sending a signal; a
+stand-in for a hanging `memory_pressure` (`/bin/sleep 30`) ends on its own time limit. No test kills a process, boots a simulator, starts `claude` or reads your real Claude Code settings.
 
 ## License
 

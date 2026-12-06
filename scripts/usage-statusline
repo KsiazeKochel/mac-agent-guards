@@ -1,0 +1,10 @@
+#!/bin/bash
+# usage-statusline: a Claude Code status line command that records this account's 5-hour and weekly usage
+# (rate_limits in the status line JSON) and prints a one-line forecast. --record-only records and prints nothing,
+# for calling it from your own status line script. Reads only its stdin; see usage_forecast.py.
+src=$0
+while [ -L "$src" ]; do
+  link=$(readlink "$src")
+  case "$link" in /*) src=$link ;; *) src=$(dirname "$src")/$link ;; esac
+done
+exec "${MAG_PYTHON:-/usr/bin/python3}" -I "$(dirname "$src")/usage_forecast.py" statusline "$@"

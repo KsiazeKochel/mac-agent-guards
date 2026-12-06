@@ -1,7 +1,7 @@
 {
   "name": "mac-agent-guards",
-  "version": "0.1.0",
-  "description": "Guards for running many Claude Code sessions and agents on one Mac: a disk-space allowlist, a pkill/killall pattern guard, an API key billing warning and an orphan-process report.",
+  "version": "0.2.0",
+  "description": "Guards for running many Claude Code sessions and agents on one Mac: a disk-space allowlist, a pkill/killall pattern guard, an API key billing warning, an orphan-process report, and (off by default) a resource gate for heavy work, a delayed session starter and a usage-limit forecast.",
   "author": {
     "name": "KsiazeKochel"
   },
@@ -15,6 +15,9 @@
     "multi-agent",
     "disk-space",
     "pkill",
-    "orphan-processes"
+    "orphan-processes",
+    "resource-gate",
+    "scheduling",
+    "usage-limits"
   ]
 }

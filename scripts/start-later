@@ -1,0 +1,13 @@
+#!/bin/bash
+# start-later: run one command later - at a given time and/or once the resource gate lets it through - with a
+# deadline, a log and a PID file. No daemon and no queue; the logic and the full help are in start_later.py.
+#   start-later --name NAME [--at TIME] [--gate light|heavy] [--deadline TIME] [--poll SECONDS] [--log FILE] \
+#               [--detach] -- COMMAND [ARG...]
+#   start-later status
+# Example: start-later --name nightly-tests --at 02:00 --gate heavy --deadline 06:00 --detach -- npm test
+src=$0
+while [ -L "$src" ]; do
+  link=$(readlink "$src")
+  case "$link" in /*) src=$link ;; *) src=$(dirname "$src")/$link ;; esac
+done
+exec "${MAG_PYTHON:-/usr/bin/python3}" -I "$(dirname "$src")/start_later.py" "$@"
