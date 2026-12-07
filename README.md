@@ -194,6 +194,13 @@ kill`, or a specific-looking pattern that still matches another session's identi
 `kill <PID>`. The real fix is a habit: save `$!` when you start a background process and stop it by PID.
 `MAG_PKILL_GENERIC=allow` turns the generic rule off; the option-order rule always stays.
 
+**Why not just a deny rule, or worktrees.** A permission rule such as `Bash(pkill *)` in `permissions.deny` stops
+the plain call, but not `kill $(pgrep -f ...)`, `killall`, `xargs kill` or the same `pkill` inside `sh -c '...'`,
+and it also blocks the safe forms above (`pkill -P <pid> ...`, a specific name). Running each session in its own
+git worktree keeps files and branches apart, but every session still runs as the same macOS user: a pattern kill
+started in one worktree reaches the editor, the browser and the processes of every other session. The guard
+checks the command itself, wherever it is started from.
+
 ## api-key-guard
 
 **Why.** If `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or an `apiKeyHelper` reaches a session (an exported

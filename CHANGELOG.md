@@ -2,6 +2,14 @@
 
 All notable changes to this plugin. Versions follow [semantic versioning](https://semver.org/).
 
+## 0.2.1 - 2026-12-07
+
+### Docs
+
+- **pkill-guard**: why a `Bash(pkill *)` deny rule or a worktree per session is not enough on a shared Mac
+  (pattern kills through `pgrep`, `killall` or `sh -c`, and processes shared by every session of the same user).
+  No change in behavior.
+
 ## 0.2.0 - 2026-12-06
 
 Three new tools for sharing a Mac's capacity and a subscription's limits. All of them are off by default:
